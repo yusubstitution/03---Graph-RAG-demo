@@ -5,6 +5,8 @@ import openai
 from sentence_transformers import SentenceTransformer
 from pyvis.network import Network
 import streamlit.components.v1 as components
+import tempfile
+import os
 
 # Import functions from your other files
 from source_data import documents
@@ -14,6 +16,25 @@ from graph_rag import get_clean_triples_from_relevance, create_knowledge_graph, 
 # --- Page and Model Setup ---
 st.set_page_config(layout="wide")
 st.title("Demo: Standard RAG vs. Knowledge Graph RAG")
+st.write(
+        """
+         A knowledge base for an evolving product will always contain conflicting articles. 
+         This often occurs as a necessity for supporting legacy customers and managing migrations. 
+         The difficulty with Standard RAG is that may struggle to pull back correct information, mixing in old and new content, 
+         leading to frustrated users and potentially costly errors. Using a Knowledge Graph based RAG can be a more reliable and consistent solution,
+         especially when the source data is inconsistent, enabling an AI chatbot to provide a single correct answer to a users question.
+         """
+         )
+
+st.markdown("""
+    Below are two sample Knowledge Base articles demonstrating this situation:        
+    * Google Doc link to the **Up to date** version of the API documentation: [Formatting API Requests with JSON](https://docs.google.com/document/d/1CXMw_4MwskfX_qf9JlGjgJybaqBWLck3IvXThAPnvGI/edit?usp=sharing)
+    * Google Doc link to the **Deprecated** version of the API documentation: [Formatting API Requests with XML](https://docs.google.com/document/d/1vy_RaVNdc8Q9Rxx1njPsK8-TTVSVIMXqPRQtdRnrYMo/edit?usp=sharing)
+    ---
+    ## Customer Support Chatbot
+    Sorry for this demo the question is locked.
+            """)
+
 
 # Load models and clients once using Streamlit's caching
 @st.cache_resource
@@ -51,7 +72,7 @@ def get_llm_response(question: str, context: str) -> str:
 
 # --- Streamlit UI ---
 user_question = st.text_input(
-    "Enter your question:",
+    "How can I help you today?",
     "What is the proper way to format the API request?",
     disabled=True # Locked for the demo
 )
@@ -90,16 +111,19 @@ if st.session_state.results:
 
 # --- Graph Visualization ---
 st.header("Visualizing the Knowledge Graph")
-net = Network(height='450px', width='100%', directed=True, notebook=True, cdn_resources='in_line')
-net.from_nx(kg)
-for edge in net.edges:
-    nx_edge = kg.get_edge_data(edge['from'], edge['to'])
-    if nx_edge and 'label' in nx_edge:
-        edge['label'] = nx_edge['label']
+
 try:
-    path = '/tmp'
-    net.save_graph(f'{path}/kg_graph.html')
-    HtmlFile = open(f'{path}/kg_graph.html', 'r', encoding='utf-8')
-    components.html(HtmlFile.read(), height=485)
+    net = Network(height='450px', width='100%', directed=True, notebook=True, cdn_resources='in_line')
+    net.from_nx(kg)
+    for edge in net.edges:
+        nx_edge = kg.get_edge_data(edge['from'], edge['to'])
+        if nx_edge and 'label' in nx_edge:
+            edge['label'] = nx_edge['label']
+
+    # MODIFICATION: Generate the HTML directly into a variable
+    graph_html = net.generate_html()
+    
+    components.html(graph_html, height=485)
+    
 except Exception as e:
     st.error(f"Could not generate graph visualization: {e}")
