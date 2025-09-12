@@ -18,13 +18,13 @@ st.set_page_config(layout="wide")
 st.title("Demo: Standard RAG vs. Knowledge Graph RAG")
 st.write(
         """
-         A knowledge base for an evolving product will always contain conflicting articles. 
-         This often occurs as a necessity for supporting legacy customers and managing migrations. 
-         The difficulty with Standard RAG is that may struggle to pull back correct information, mixing in old and new content, 
-         leading to frustrated users and potentially costly errors. Using a Knowledge Graph based RAG can be a more reliable and consistent solution,
-         especially when the source data is inconsistent, enabling an AI chatbot to provide a single correct answer to a users question.
-         """
-         )
+        A knowledge base for an evolving product will always contain conflicting articles. 
+        This often occurs as a necessity for supporting legacy customers and managing migrations. 
+        The difficulty with Standard RAG is that may struggle to pull back correct information, mixing in old and new content, 
+        leading to frustrated users and potentially costly errors. Using a Knowledge Graph based RAG can be a more reliable and consistent solution,
+        especially when the source data is inconsistent, enabling an AI chatbot to provide a single correct answer to a users question.
+        """
+        )
 
 st.markdown("""
     Below are two sample Knowledge Base articles demonstrating this situation:        
@@ -34,7 +34,6 @@ st.markdown("""
     ## Customer Support Chatbot
     Sorry for this demo the question is locked.
             """)
-
 
 # Load models and clients once using Streamlit's caching
 @st.cache_resource
@@ -47,13 +46,6 @@ def load_models_and_clients():
     return sentence_model, api_client
 
 sentence_model, client = load_models_and_clients()
-
-@st.cache_resource
-def setup_knowledge_graph():
-    triples = get_clean_triples_from_relevance(documents)
-    return create_knowledge_graph(triples)
-
-kg = setup_knowledge_graph()
 
 # --- LLM Synthesis Function ---
 def get_llm_response(question: str, context: str) -> str:
@@ -80,19 +72,49 @@ user_question = st.text_input(
 if 'results' not in st.session_state:
     st.session_state.results = None
 
+## --- KEY CHANGES START HERE ---
+
 if st.button("Get Answers"):
-    # Run Standard RAG
-    standard_context = get_standard_rag_context(user_question, documents, sentence_model)
-    standard_answer = get_llm_response(user_question, standard_context)
+    # Clear previous results
+    st.session_state.results = None
     
-    # Run Knowledge Graph RAG
-    graph_context = get_graph_rag_context_advanced(user_question, kg, client)
-    graph_answer = get_llm_response(user_question, graph_context)
-    
-    st.session_state.results = {
-        "s_context": standard_context, "s_answer": standard_answer,
-        "g_context": graph_context, "g_answer": graph_answer
-    }
+    # Run the live agent workflow with a status spinner
+    with st.spinner('Running AI agents to process documents... This may take a minute or two.'):
+        # 1. Pull the secrets from the .toml file
+        relevance_project_id = st.secrets["RELEVANCE_PROJECT_ID"]
+        relevance_api_key = st.secrets["RELEVANCE_API_KEY"]
+        relevance_region = st.secrets["RELEVANCE_REGION"]
+        
+        # 2. Call the live agent orchestrator
+        clean_triples = get_clean_triples_from_relevance(
+            documents, relevance_project_id, relevance_api_key, relevance_region
+        )
+
+    # 3. Check for errors and proceed
+    if not clean_triples or "error" in clean_triples[0]:
+        st.error(f"Failed to process documents with AI agents: {clean_triples[0]['error']}")
+    else:
+        st.success("AI agents completed successfully! Generating comparison...")
+        
+        # 4. Build the knowledge graph from the live results
+        kg = create_knowledge_graph(clean_triples)
+        
+        # Run Standard RAG (this part doesn't change)
+        standard_context = get_standard_rag_context(user_question, documents, sentence_model)
+        standard_answer = get_llm_response(user_question, standard_context)
+        
+        # Run Knowledge Graph RAG with the newly built graph
+        graph_context = get_graph_rag_context_advanced(user_question, kg, client)
+        graph_answer = get_llm_response(user_question, graph_context)
+        
+        # 5. Save everything to the session state for display
+        st.session_state.results = {
+            "s_context": standard_context, "s_answer": standard_answer,
+            "g_context": graph_context, "g_answer": graph_answer,
+            "knowledge_graph": kg # Save the live graph for visualization
+        }
+
+## --- KEY CHANGES END HERE ---
 
 if st.session_state.results:
     col1, col2 = st.columns(2)
@@ -111,19 +133,19 @@ if st.session_state.results:
 
 # --- Graph Visualization ---
 st.header("Visualizing the Knowledge Graph")
+# Check the session state for the graph before trying to display it
+if st.session_state.results and st.session_state.results.get("knowledge_graph"):
+    try:
+        kg = st.session_state.results["knowledge_graph"]
+        net = Network(height='450px', width='100%', directed=True, notebook=True, cdn_resources='in_line')
+        net.from_nx(kg)
+        for edge in net.edges:
+            nx_edge = kg.get_edge_data(edge['from'], edge['to'])
+            if nx_edge and 'label' in nx_edge:
+                edge['label'] = nx_edge['label']
 
-try:
-    net = Network(height='450px', width='100%', directed=True, notebook=True, cdn_resources='in_line')
-    net.from_nx(kg)
-    for edge in net.edges:
-        nx_edge = kg.get_edge_data(edge['from'], edge['to'])
-        if nx_edge and 'label' in nx_edge:
-            edge['label'] = nx_edge['label']
-
-    # MODIFICATION: Generate the HTML directly into a variable
-    graph_html = net.generate_html()
-    
-    components.html(graph_html, height=485)
-    
-except Exception as e:
-    st.error(f"Could not generate graph visualization: {e}")
+        graph_html = net.generate_html()
+        components.html(graph_html, height=485)
+        
+    except Exception as e:
+        st.error(f"Could not generate graph visualization: {e}")

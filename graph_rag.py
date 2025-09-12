@@ -1,20 +1,39 @@
 # graph_rag.py
 
 import networkx as nx
+from relevance_api_client import run_agent_and_poll
 
-def get_clean_triples_from_relevance(docs: list) -> list:
-    """
-    Placeholder for your live Relevance.ai API call.
-    This function processes the documents and returns clean, validated triples.
-    """
-    # In your real app, you would make an API call to your Relevance.ai workflow here.
-    # For this demo, we return the expected final output.
-    print("Simulating call to Relevance.ai to extract and validate triples...")
-    return [
-      {'subject': 'API requests method', 'predicate': 'is', 'object': 'JSON payload'},
-      {'subject': 'JSON object', 'predicate': 'must contain', 'object': 'userId and payloadBody keys'},
-      {'subject': 'XML', 'predicate': 'is', 'object': 'deprecated'}
-    ]
+BUILDER_AGENT_ID = "4abb6798-7ffa-4aed-8b30-24e3cd377151"
+CRITIC_AGENT_ID = "YOUR_CRITIC_AGENT_ID_HERE"
+
+def get_clean_triples_from_relevance(documents: list, project_id: str, api_key: str, region: str) -> list:
+    all_builder_outputs = []
+
+    # --- Step 1 & 2: Run Builder Agent on each document ---
+    for i, doc in enumerate(documents):
+        print(f"Running Builder agent on Document {i+1}...")
+        builder_params = {
+            "document_content": doc['content'],
+            "document_metadata": doc['metadata']
+        }
+        builder_output = run_agent_and_poll(region, project_id, api_key, BUILDER_AGENT_ID, builder_params)
+        
+        if "error" in builder_output:
+            return [{"error": f"Builder agent failed on Doc {i+1}: {builder_output['error']}"}]
+        
+        all_builder_outputs.extend(builder_output)
+
+    # --- Step 3: Run Critic Agent on the combined list ---
+    print("Running Critic agent on combined triples...")
+    critic_params = {
+        "list_of_triples": all_builder_outputs
+    }
+    critic_output = run_agent_and_poll(region, project_id, api_key, CRITIC_AGENT_ID, critic_params)
+    
+    if "error" in critic_output:
+        return [{"error": f"Critic agent failed: {critic_output['error']}"}]
+
+    return critic_output
 
 def create_knowledge_graph(triples: list) -> nx.DiGraph:
     """
