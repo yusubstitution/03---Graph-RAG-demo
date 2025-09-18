@@ -1,10 +1,11 @@
 # graph_rag.py
 
 import networkx as nx
+import json
 from relevance_api_client import run_agent_and_poll
 
 BUILDER_AGENT_ID = "4abb6798-7ffa-4aed-8b30-24e3cd377151"
-CRITIC_AGENT_ID = "YOUR_CRITIC_AGENT_ID_HERE"
+CRITIC_AGENT_ID = "3e331a15-5271-443f-9e1c-8e020469cfa2"
 
 def get_clean_triples_from_relevance(documents: list, project_id: str, api_key: str, region: str) -> list:
     all_builder_outputs = []
@@ -12,11 +13,16 @@ def get_clean_triples_from_relevance(documents: list, project_id: str, api_key: 
     # --- Step 1 & 2: Run Builder Agent on each document ---
     for i, doc in enumerate(documents):
         print(f"Running Builder agent on Document {i+1}...")
-        builder_params = {
-            "document_content": doc['content'],
-            "document_metadata": doc['metadata']
-        }
-        builder_output = run_agent_and_poll(region, project_id, api_key, BUILDER_AGENT_ID, builder_params)
+        
+        # --- KEY CHANGE HERE ---
+        # Format the parameters into a single string to match what the API expects.
+        # We use json.dumps to ensure the content is correctly formatted as a string.
+        builder_params_string = (
+            f"document_content: {json.dumps(doc['content'])}\n"
+            f"document_metadata: {json.dumps(doc['metadata'])}"
+        )
+        
+        builder_output = run_agent_and_poll(region, project_id, api_key, BUILDER_AGENT_ID, builder_params_string)
         
         if "error" in builder_output:
             return [{"error": f"Builder agent failed on Doc {i+1}: {builder_output['error']}"}]
@@ -25,10 +31,11 @@ def get_clean_triples_from_relevance(documents: list, project_id: str, api_key: 
 
     # --- Step 3: Run Critic Agent on the combined list ---
     print("Running Critic agent on combined triples...")
-    critic_params = {
-        "list_of_triples": all_builder_outputs
-    }
-    critic_output = run_agent_and_poll(region, project_id, api_key, CRITIC_AGENT_ID, critic_params)
+    
+    # Format the critic's parameters into a single string as well.
+    critic_params_string = f"list_of_triples: {json.dumps(all_builder_outputs)}"
+    
+    critic_output = run_agent_and_poll(region, project_id, api_key, CRITIC_AGENT_ID, critic_params_string)
     
     if "error" in critic_output:
         return [{"error": f"Critic agent failed: {critic_output['error']}"}]
